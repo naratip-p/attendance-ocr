@@ -1,4 +1,4 @@
-const CACHE_NAME = 'att-ocr-pwa-v2';
+const CACHE_NAME = 'att-ocr-pwa-v3';
 const ASSETS = [
   './',
   './index.html',
