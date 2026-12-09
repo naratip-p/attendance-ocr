@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="สแกนเข้างาน" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>สแกนเวลาเข้า-ออกงาน (OCR)</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ==================== TAB 1: SCAN ==================== -->
+    <section id="tab-scan" class="tab-view active">
+      <div class="camera-stage" id="cameraStage">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+        <div class="flash-overlay" id="flashOverlay"></div>
+
+        <!-- Top Status Bar -->
+        <header class="top-hud">
+          <div class="today-pill" id="todayPill">
+            <span class="dot" id="connDot"></span>
+            <span id="todayPillText">กำลังเชื่อมต่อ...</span>
+          </div>
+          <button class="icon-btn" id="btnManualQuick" title="ลงเวลาเอง">✎</button>
+        </header>
+
+        <!-- Viewfinder Overlay Matching IBASOFT Screen -->
+        <div class="viewfinder-wrap" id="viewfinderWrap">
+          <div class="viewfinder-box" id="viewfinderBox">
+            <div class="corner tl"></div>
+            <div class="corner tr"></div>
+            <div class="corner bl"></div>
+            <div class="corner br"></div>
+
+            <!-- Top Time Zone -->
+            <div class="roi-time">
+              <span>เวลาเครื่อง (เช่น 07:55)</span>
+            </div>
+
+            <!-- Bottom Popup Zone -->
+            <div class="roi-popup" id="roiPopup">
+              <span id="roiPopupLabel">ป๊อปอัป (เลขที่ผู้ใช้ : 555)</span>
+              <div class="auto-meter"><div class="auto-meter-fill" id="autoMeterFill"></div></div>
+            </div>
+          </div>
+
+          <div class="scan-hint" id="scanHint">
+            เล็งให้ตรงหน้าจอเครื่อง • ระบบจับภาพอัตโนมัติเมื่อป๊อปอัปเด้ง
+          </div>
+        </div>
+
+        <!-- Camera Error Fallback -->
+        <div class="camera-error hidden" id="cameraError">
+          <p id="cameraErrorMsg">ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตสิทธิ์กล้องใน Safari</p>
+          <button class="btn primary" id="btnRetryCamera">ลองเปิดกล้องอีกครั้ง</button>
+        </div>
+
+        <!-- Bottom Camera Controls -->
+        <div class="camera-controls">
+          <button class="pill-toggle active" id="btnToggleAuto">
+            <span class="toggle-dot"></span>
+            <span id="autoToggleLabel">Auto-Snap: เปิด</span>
+          </button>
+
+          <button class="shutter-btn" id="btnShutter" aria-label="สแกนทันที">
+            <span class="shutter-inner"></span>
+          </button>
+
+          <button class="pill-toggle" id="btnSwitchType">
+            <span id="typeBadgeText">โหมด: อัตโนมัติ</span>
+          </button>
+        </div>
+
+        <!-- Offline Queue Banner -->
+        <button class="offline-banner hidden" id="offlineBanner">
+          มีรายการค้างส่ง <span id="offlineCount">0</span> รายการ • แตะเพื่อส่งตอนนี้
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: HISTORY ==================== -->
+    <section id="tab-history" class="tab-view">
+      <header class="page-header">
+        <div>
+          <h1>ประวัติลงเวลา</h1>
+          <p class="subtitle" id="historySubtitle">เดือนนี้</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn small secondary" id="btnRefreshHistory">รีเฟรช</button>
+          <button class="btn small primary" id="btnOpenManual">+ ลงเอง</button>
+        </div>
+      </header>
+
+      <!-- Today Summary Card -->
+      <div class="card today-card" id="todayCard">
+        <div class="card-row">
+          <span class="card-title">วันนี้</span>
+          <span class="badge neutral" id="todayMainBadge">ยังไม่ลงเวลา</span>
+        </div>
+        <div class="today-grid">
+          <div class="metric">
+            <span class="label">เข้างาน</span>
+            <strong id="statInTime">--:--</strong>
+          </div>
+          <div class="metric">
+            <span class="label">ออกได้หลัง</span>
+            <strong id="statReqOut">--:--</strong>
+          </div>
+          <div class="metric">
+            <span class="label">ออกงาน</span>
+            <strong id="statOutTime">--:--</strong>
+          </div>
+        </div>
+        <p class="countdown-text" id="todayCountdown">เข้าก่อน 08:00 ออก 16:00 • เข้า 08:01–08:30 นับครบ 8 ชม.</p>
+      </div>
+
+      <!-- Month Stats -->
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-num" id="mTotal">0</span>
+          <span class="stat-lbl">วันทำงาน</span>
+        </div>
+        <div class="stat-box ok">
+          <span class="stat-num" id="mOntime">0</span>
+          <span class="stat-lbl">ปกติ ≤08:00</span>
+        </div>
+        <div class="stat-box warn">
+          <span class="stat-num" id="mFlex">0</span>
+          <span class="stat-lbl">ชดเชย ≤08:30</span>
+        </div>
+        <div class="stat-box danger">
+          <span class="stat-num" id="mLate">0</span>
+          <span class="stat-lbl">สาย &gt;08:30</span>
+        </div>
+      </div>
+
+      <!-- History List -->
+      <div class="history-list" id="historyList">
+        <div class="empty-state">ยังไม่มีข้อมูล หรือยังไม่ได้ตั้งค่า GAS URL</div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SETTINGS ==================== -->
+    <section id="tab-settings" class="tab-view">
+      <header class="page-header">
+        <div>
+          <h1>ตั้งค่าแอป</h1>
+          <p class="subtitle">เชื่อมต่อ Google Apps Script & Gemini</p>
+        </div>
+      </header>
+
+      <div class="settings-body">
+        <div class="card">
+          <div class="field">
+            <label for="cfgGasUrl">GAS Web App URL</label>
+            <input type="url" id="cfgGasUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+          </div>
+
+          <div class="field">
+            <label for="cfgPin">รหัส PIN ส่วนตัว (ตรงกับ APP_PIN ใน GAS)</label>
+            <input type="password" id="cfgPin" placeholder="เช่น 123456" inputmode="numeric" />
+          </div>
+
+          <div class="field">
+            <label for="cfgUserId">เลขที่ผู้ใช้ของคุณบนเครื่องสแกน</label>
+            <input type="text" id="cfgUserId" placeholder="555" inputmode="numeric" />
+          </div>
+
+          <div class="switch-row">
+            <div>
+              <strong>Auto-Snap (จับภาพอัตโนมัติ)</strong>
+              <small>จับจังหวะเมื่อป๊อปอัปสีขาวเด้ง ไม่ต้องกดปุ่ม</small>
+            </div>
+            <input type="checkbox" id="cfgAutoSnap" class="ios-switch" checked />
+          </div>
+
+          <div class="switch-row">
+            <div>
+              <strong>Auto-Save (บันทึกทันทีเมื่อตรง)</strong>
+              <small>ถ้ารหัส 555 และเวลาถูกต้อง บันทึกลง Sheet ทันที</small>
+            </div>
+            <input type="checkbox" id="cfgAutoSave" class="ios-switch" checked />
+          </div>
+
+          <div class="switch-row">
+            <div>
+              <strong>เสียงติ๊งแจ้งเตือน</strong>
+              <small>ส่งเสียงสั้นๆ ตอนจับภาพและบันทึกสำเร็จ (แทนการสั่นบน iOS)</small>
+            </div>
+            <input type="checkbox" id="cfgSound" class="ios-switch" checked />
+          </div>
+
+          <div class="btn-row">
+            <button class="btn primary full" id="btnSaveSettings">บันทึกการตั้งค่า</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn secondary full" id="btnTestConn">ทดสอบการเชื่อมต่อ GAS</button>
+          </div>
+          <p class="test-result" id="testResult"></p>
+        </div>
+
+        <div class="card info-card">
+          <strong>กฎเวลาทำงานที่ตั้งไว้</strong>
+          <ul>
+            <li>เข้า ≤ 08:00 → ปกติ (ต้องออกหลัง 16:00)</li>
+            <li>เข้า 08:01–08:30 → ยืดหยุ่น (ต้องออกหลัง เข้า + 8 ชม.)</li>
+            <li>เข้า &gt; 08:30 → สายเกินเกณฑ์ (ต้องออกหลัง เข้า + 8 ชม.)</li>
+            <li>ไม่บันทึกรูปลงเครื่องและไม่เก็บใน Google Drive</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== BOTTOM NAV ==================== -->
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="scan">
+        <span class="nav-icon">◎</span>
+        <span>สแกน</span>
+      </button>
+      <button class="nav-item" data-tab="history">
+        <span class="nav-icon">☰</span>
+        <span>ประวัติ</span>
+      </button>
+      <button class="nav-item" data-tab="settings">
+        <span class="nav-icon">⚙</span>
+        <span>ตั้งค่า</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL: SCAN RESULT / MANUAL ==================== -->
+  <div class="sheet-backdrop hidden" id="resultModal">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="modalTitle">ผลการอ่านเวลา</h2>
+        <button class="icon-btn small" id="btnCloseModal">✕</button>
+      </div>
+
+      <div id="modalBanner" class="modal-banner hidden"></div>
+
+      <div class="ocr-meta hidden" id="ocrMeta">
+        <span class="meta-chip" id="metaUserId">รหัส: -</span>
+        <span class="meta-chip" id="metaName">ชื่อ: -</span>
+        <span class="meta-chip" id="metaConf">ความมั่นใจ: -</span>
+      </div>
+
+      <div class="type-segment">
+        <button type="button" class="seg-btn active" data-type="IN" id="segIn">เข้างาน (IN)</button>
+        <button type="button" class="seg-btn" data-type="OUT" id="segOut">ออกงาน (OUT)</button>
+      </div>
+
+      <div class="field-inline">
+        <div class="field">
+          <label for="modalDate">วันที่</label>
+          <input type="date" id="modalDate" />
+        </div>
+        <div class="field">
+          <label for="modalTime">เวลาเครื่อง (HH:MM)</label>
+          <input type="time" id="modalTime" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="modalNote">หมายเหตุ (ไม่บังคับ)</label>
+        <input type="text" id="modalNote" placeholder="เช่น WFH, ลาครึ่งวัน, แก้เวลา" />
+      </div>
+
+      <div class="modal-preview-rule" id="modalRulePreview"></div>
+
+      <div class="btn-row">
+        <button class="btn secondary" id="btnRescan">สแกนใหม่</button>
+        <button class="btn primary flex-1" id="btnConfirmSave">ยืนยันบันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast hidden" id="toast"></div>
+
+  <!-- Hidden Canvases (RAM-only image processing) -->
+  <canvas id="detectCanvas" class="hidden"></canvas>
+  <canvas id="captureCanvas" class="hidden"></canvas>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "สแกนเวลาเข้า-ออกงาน (OCR)",
+  "short_name": "สแกนเข้างาน",
+  "description": "บันทึกเวลาเข้า-ออกงานส่วนตัวด้วย Live Camera + Gemini Vision + Google Sheets",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
