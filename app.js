@@ -26,6 +26,8 @@ const state = {
   forceType: '', // '' = auto, 'IN', 'OUT'
   today: null,
   history: [],
+  selectedMonth: '',
+  availableMonths: [],
   monthStats: { totalDays: 0, ontime: 0, flex: 0, late: 0, complete: 0 },
   busy: false,
   modalType: 'IN',
@@ -112,6 +114,10 @@ function bindEvents() {
   $('btnManualQuick').addEventListener('click', openManualModal);
   $('btnOpenManual').addEventListener('click', openManualModal);
   $('btnRefreshHistory').addEventListener('click', () => warmUpAndSync(true));
+  $('monthSelect').addEventListener('change', (e) => {
+    state.selectedMonth = e.target.value;
+    warmUpAndSync();
+  });
   $('offlineBanner').addEventListener('click', syncOfflineQueue);
 
   // Settings
@@ -299,7 +305,10 @@ async function warmUpAndSync(showFeedback = false) {
   if (!state.cfg.gasUrl) return;
   $('connText').textContent = 'กำลังซิงค์';
   try {
-    const url = state.cfg.gasUrl + '?action=status&pin=' + encodeURIComponent(state.cfg.pin || '');
+    let url = state.cfg.gasUrl + '?action=status&pin=' + encodeURIComponent(state.cfg.pin || '');
+    if (state.selectedMonth) {
+      url += '&month=' + encodeURIComponent(state.selectedMonth);
+    }
     const res = await fetch(url, { method: 'GET', cache: 'no-store' });
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'เชื่อมต่อไม่สำเร็จ');
@@ -387,8 +396,31 @@ function applyServerSummary(data) {
   if ('today' in data) state.today = data.today;
   if (Array.isArray(data.history)) state.history = data.history;
   if (data.monthStats) state.monthStats = data.monthStats;
+  if (data.selectedMonth) state.selectedMonth = data.selectedMonth;
+  if (Array.isArray(data.availableMonths)) state.availableMonths = data.availableMonths;
+  renderMonthSelect();
   renderTodaySummary();
   renderHistory();
+}
+
+function renderMonthSelect() {
+  const sel = $('monthSelect');
+  if (!sel) return;
+  const months = state.availableMonths.length
+    ? state.availableMonths
+    : [getLocalDateStr(new Date()).slice(0, 7)];
+
+  sel.innerHTML = months.map((ym) => {
+    const selected = ym === state.selectedMonth ? 'selected' : '';
+    return `<option value="${escapeHtml(ym)}" ${selected}>${escapeHtml(formatThaiMonth(ym))}</option>`;
+  }).join('');
+}
+
+function formatThaiMonth(ym) {
+  const parts = String(ym || '').split('-').map(Number);
+  if (parts.length !== 2) return ym;
+  const names = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  return `${names[parts[1] - 1] || parts[1]} ${parts[0] + 543}`;
 }
 
 function renderTodaySummary() {
