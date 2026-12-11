@@ -1,8 +1,8 @@
 /**
- * Personal Attendance OCR PWA (iOS-first + Hybrid GAS + Gemini Vision)
- * - เปิดกล้องสดผ่าน getUserMedia (ไม่บันทึกรูปลงเครื่อง)
- * - Smart Auto-Snap: จับจังหวะการ์ดป๊อปอัปสีขาวเด้งบนจอเครื่อง IBASOFT
- * - คำนวณกฎเวลาเข้า-ออก 8 ชั่วโมง (เข้า <=08:00 ออก 16:00, เข้า 08:01-08:30 ออกเข้า+8ชม.)
+ * Personal Attendance OCR PWA (Fast Native iPhone Camera + GAS + Gemini Vision)
+ * - ใช้กล้องแท้ของ iPhone (capture="environment") เปิดไว คมชัด ไม่เซฟรูปลงเครื่อง
+ * - ย่อรูปใน RAM เหลือความกว้างสูงสุด 720px (~40-60KB) ส่ง Gemini อ่านเวลา แล้วลบทิ้งทันที
+ * - คำนวณกฎเวลา 8 ชม.: เข้า <=08:00 ออก 16:00, เข้า 08:01-08:30 ออกเข้า+8ชม.
  */
 
 const STORAGE_CFG = 'att_ocr_cfg_v1';
@@ -19,24 +19,16 @@ const state = {
     gasUrl: '',
     pin: '',
     userId: '555',
-    autoSnap: true,
     autoSave: true,
     sound: true
   },
-  stream: null,
   activeTab: 'scan',
   forceType: '', // '' = auto, 'IN', 'OUT'
   today: null,
   history: [],
   monthStats: { totalDays: 0, ontime: 0, flex: 0, late: 0, complete: 0 },
   busy: false,
-  modalOpen: false,
   modalType: 'IN',
-  // Auto-snap detector state
-  detectTimer: null,
-  baselineWhite: 0.12,
-  highTicks: 0,
-  cooldownUntil: 0,
   audioCtx: null
 };
 
@@ -47,30 +39,27 @@ document.addEventListener('DOMContentLoaded', () => {
   loadConfig();
   bindEvents();
   registerServiceWorker();
+  renderHeaderDate();
   renderOfflineBanner();
   updateSettingsUI();
-  updateRoiLabel();
 
   if (!state.cfg.gasUrl) {
     switchTab('settings');
     showToast('กรุณาใส่ GAS Web App URL และ PIN ก่อนเริ่มใช้งาน');
   } else {
-    startCamera();
     warmUpAndSync();
   }
 
   // อัปเดตนับถอยหลังเวลาเลิกงานทุก 30 วินาที
-  setInterval(renderTodaySummary, 30000);
+  setInterval(() => {
+    renderHeaderDate();
+    renderTodaySummary();
+  }, 30000);
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    if (state.activeTab === 'scan' && !state.stream && state.cfg.gasUrl) {
-      startCamera();
-    }
-    if (state.cfg.gasUrl) warmUpAndSync();
-  } else {
-    stopCamera();
+  if (document.visibilityState === 'visible' && state.cfg.gasUrl && !state.busy) {
+    warmUpAndSync();
   }
 });
 
@@ -106,20 +95,11 @@ function bindEvents() {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  // Camera & Scan controls
-  $('btnShutter').addEventListener('click', () => triggerCapture(false));
-  $('cameraVideo').addEventListener('click', () => {
-    if (!state.busy && !state.modalOpen) triggerCapture(false);
-  });
-  $('btnRetryCamera').addEventListener('click', startCamera);
+  // Native iPhone Camera & Gallery Inputs
+  $('cameraInput').addEventListener('change', (e) => handleSelectedFile(e.target));
+  $('galleryInput').addEventListener('change', (e) => handleSelectedFile(e.target));
 
-  $('btnToggleAuto').addEventListener('click', () => {
-    state.cfg.autoSnap = !state.cfg.autoSnap;
-    saveConfig();
-    updateSettingsUI();
-    showToast(state.cfg.autoSnap ? 'เปิด Auto-Snap แล้ว' : 'ปิด Auto-Snap (กดแตะจอเพื่อสแกนเอง)');
-  });
-
+  // Mode switch
   $('btnSwitchType').addEventListener('click', () => {
     const order = ['', 'IN', 'OUT'];
     const idx = (order.indexOf(state.forceType) + 1) % order.length;
@@ -128,6 +108,7 @@ function bindEvents() {
     $('typeBadgeText').textContent = labels[state.forceType];
   });
 
+  $('btnRefreshTop').addEventListener('click', () => warmUpAndSync(true));
   $('btnManualQuick').addEventListener('click', openManualModal);
   $('btnOpenManual').addEventListener('click', openManualModal);
   $('btnRefreshHistory').addEventListener('click', () => warmUpAndSync(true));
@@ -138,16 +119,12 @@ function bindEvents() {
     state.cfg.gasUrl = $('cfgGasUrl').value.trim();
     state.cfg.pin = $('cfgPin').value.trim();
     state.cfg.userId = $('cfgUserId').value.trim() || '555';
-    state.cfg.autoSnap = $('cfgAutoSnap').checked;
     state.cfg.autoSave = $('cfgAutoSave').checked;
     state.cfg.sound = $('cfgSound').checked;
     saveConfig();
     updateSettingsUI();
-    updateRoiLabel();
     showToast('บันทึกการตั้งค่าแล้ว');
-    if (state.cfg.gasUrl) {
-      warmUpAndSync(true);
-    }
+    if (state.cfg.gasUrl) warmUpAndSync(true);
   });
 
   $('btnTestConn').addEventListener('click', testConnection);
@@ -169,214 +146,53 @@ function switchTab(tab) {
   $('tab-' + tab).classList.add('active');
   document.querySelector('.nav-item[data-tab="' + tab + '"]').classList.add('active');
 
-  if (tab === 'scan') {
-    if (!state.stream && state.cfg.gasUrl) startCamera();
-  } else {
-    stopCamera();
-    if (tab === 'history' && state.cfg.gasUrl) warmUpAndSync();
-  }
+  if (tab === 'history' && state.cfg.gasUrl) warmUpAndSync();
 }
 
 function updateSettingsUI() {
   $('cfgGasUrl').value = state.cfg.gasUrl;
   $('cfgPin').value = state.cfg.pin;
   $('cfgUserId').value = state.cfg.userId;
-  $('cfgAutoSnap').checked = state.cfg.autoSnap;
   $('cfgAutoSave').checked = state.cfg.autoSave;
   $('cfgSound').checked = state.cfg.sound;
-
-  $('btnToggleAuto').classList.toggle('active', state.cfg.autoSnap);
-  $('autoToggleLabel').textContent = state.cfg.autoSnap ? 'Auto-Snap: เปิด' : 'Auto-Snap: ปิด';
+  $('lblUserId').textContent = state.cfg.userId || '555';
 }
 
-function updateRoiLabel() {
-  $('roiPopupLabel').textContent = 'ป๊อปอัป (เลขที่ผู้ใช้ : ' + (state.cfg.userId || '555') + ')';
+function renderHeaderDate() {
+  const now = new Date();
+  const days = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+  const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const label = `วัน${days[now.getDay()]}ที่ ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear() + 543}`;
+  $('scanDateSubtitle').textContent = label;
 }
 
-/* ==================== CAMERA & SMART AUTO-SNAP ==================== */
-async function startCamera() {
-  $('cameraError').classList.add('hidden');
-  try {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('เบราว์เซอร์ไม่รองรับกล้องสด (ต้องเปิดผ่าน HTTPS บน Safari)');
-    }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: 'environment' }
-      },
-      audio: false
-    });
-    state.stream = stream;
-    const video = $('cameraVideo');
-    video.srcObject = stream;
-    await video.play();
-    startAutoDetectLoop();
-  } catch (err) {
-    $('cameraErrorMsg').textContent = err.message || 'ไม่สามารถเปิดกล้องได้';
-    $('cameraError').classList.remove('hidden');
-  }
-}
+/* ==================== FAST PHOTO COMPRESSION & GEMINI SCAN ==================== */
+async function handleSelectedFile(inputEl) {
+  const file = inputEl.files && inputEl.files[0];
+  // รีเซ็ต input ทันทีเพื่อให้ถ่ายซ้ำได้และไม่ค้างไฟล์ไว้
+  inputEl.value = '';
+  if (!file) return;
 
-function stopCamera() {
-  stopAutoDetectLoop();
-  if (state.stream) {
-    state.stream.getTracks().forEach((t) => t.stop());
-    state.stream = null;
-  }
-  $('cameraVideo').srcObject = null;
-}
-
-/**
- * ตรวจจับการ์ดป๊อปอัปสีขาวในกรอบล่าง (รันใน RAM 0ms ไม่ใช้ AI ไม่เซฟรูป)
- */
-function startAutoDetectLoop() {
-  stopAutoDetectLoop();
-  state.baselineWhite = 0.12;
-  state.highTicks = 0;
-
-  state.detectTimer = setInterval(() => {
-    if (!state.cfg.autoSnap || state.busy || state.modalOpen || Date.now() < state.cooldownUntil) {
-      $('autoMeterFill').style.width = '0%';
-      return;
-    }
-
-    const video = $('cameraVideo');
-    if (!video || video.readyState < 2 || !video.videoWidth) return;
-
-    const crop = getViewfinderVideoRect(video);
-    if (!crop) return;
-
-    // ย่อลง canvas เล็ก 120x75 เพื่อคำนวณไวมาก
-    const dc = $('detectCanvas');
-    dc.width = 120;
-    dc.height = 75;
-    const ctx = dc.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, 120, 75);
-
-    // โซนป๊อปอัปอยู่ตรงกลางล่าง (x: 20%..80%, y: 58%..92%)
-    const rx = Math.floor(120 * 0.2);
-    const ry = Math.floor(75 * 0.58);
-    const rw = Math.floor(120 * 0.6);
-    const rh = Math.floor(75 * 0.34);
-    const imgData = ctx.getImageData(rx, ry, rw, rh).data;
-
-    let whitePixels = 0;
-    const totalPixels = rw * rh;
-    for (let i = 0; i < imgData.length; i += 4) {
-      const r = imgData[i];
-      const g = imgData[i + 1];
-      const b = imgData[i + 2];
-      const max = Math.max(r, g, b);
-      const min = Math.min(r, g, b);
-      // พิกเซลสว่างและสีค่อนข้างเป็นขาว/เทาอ่อน (การ์ดป๊อปอัป)
-      if (r > 160 && g > 160 && b > 160 && (max - min) < 42) {
-        whitePixels++;
-      }
-    }
-
-    const whiteRatio = whitePixels / totalPixels;
-    const delta = whiteRatio - state.baselineWhite;
-
-    // อัปเดตแถบมิเตอร์ให้เห็นว่าระบบกำลังจับอยู่
-    const meterPct = Math.min(100, Math.round((whiteRatio / 0.45) * 100));
-    $('autoMeterFill').style.width = meterPct + '%';
-
-    const isPopupLikely = (delta > 0.16 && whiteRatio > 0.28) || whiteRatio > 0.46;
-
-    if (isPopupLikely) {
-      state.highTicks++;
-      $('roiPopup').classList.add('triggered');
-      $('viewfinderBox').classList.add('detecting');
-
-      // รอให้การ์ดนิ่ง 2 จังหวะ (~400ms) แล้วจับภาพทันที
-      if (state.highTicks >= 2) {
-        state.highTicks = 0;
-        triggerCapture(true);
-      }
-    } else {
-      state.highTicks = 0;
-      $('roiPopup').classList.remove('triggered');
-      $('viewfinderBox').classList.remove('detecting');
-      // ค่อยๆ ปรับค่าพื้นฐานตามแสงรอบข้าง
-      state.baselineWhite = state.baselineWhite * 0.88 + whiteRatio * 0.12;
-    }
-  }, 200);
-}
-
-function stopAutoDetectLoop() {
-  if (state.detectTimer) {
-    clearInterval(state.detectTimer);
-    state.detectTimer = null;
-  }
-}
-
-/**
- * คำนวณพิกัดบน Video ที่ตรงกับกรอบ Viewfinder บนหน้าจอ (รองรับ object-fit: cover)
- */
-function getViewfinderVideoRect(video) {
-  const vRect = video.getBoundingClientRect();
-  const boxRect = $('viewfinderBox').getBoundingClientRect();
-  if (!vRect.width || !vRect.height || !boxRect.width) return null;
-
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
-  const scale = Math.max(vRect.width / vw, vRect.height / vh);
-  const renderedW = vw * scale;
-  const renderedH = vh * scale;
-  const offsetX = (renderedW - vRect.width) / 2;
-  const offsetY = (renderedH - vRect.height) / 2;
-
-  const sx = Math.max(0, (boxRect.left - vRect.left + offsetX) / scale);
-  const sy = Math.max(0, (boxRect.top - vRect.top + offsetY) / scale);
-  const sw = Math.min(vw - sx, boxRect.width / scale);
-  const sh = Math.min(vh - sy, boxRect.height / scale);
-
-  return { sx, sy, sw, sh };
-}
-
-/**
- * ดึงเฟรมจาก RAM (ย่อเหลือ 640px) แล้วส่งให้ GAS + Gemini Vision
- */
-async function triggerCapture(isAuto) {
-  if (state.busy) return;
   if (!state.cfg.gasUrl) {
-    showToast('ยังไม่ได้ตั้งค่า GAS URL');
+    showToast('กรุณาตั้งค่า GAS Web App URL ก่อน');
     switchTab('settings');
     return;
   }
 
-  const video = $('cameraVideo');
-  if (!video || video.readyState < 2) {
-    showToast('กล้องยังไม่พร้อม');
+  if (state.busy) return;
+  setBusy(true, 'กำลังย่อรูปในหน่วยความจำ...', 'ไม่บันทึกรูปลงเครื่องและไม่เก็บใน Drive');
+
+  let imageBase64 = '';
+  try {
+    imageBase64 = await compressImageInRam(file, 720, 0.72);
+  } catch (err) {
+    setBusy(false);
+    showToast('อ่านไฟล์ภาพไม่สำเร็จ: ' + err.message, 3500);
     return;
   }
 
-  state.busy = true;
-  state.cooldownUntil = Date.now() + 4500;
-  $('btnShutter').classList.add('busy');
-  $('viewfinderBox').classList.add('scanning');
-  $('scanHint').textContent = isAuto ? 'ตรวจพบป๊อปอัป! กำลังอ่านเวลาด้วย Gemini...' : 'กำลังอ่านเวลาด้วย Gemini...';
+  setBusy(true, 'กำลังอ่านเวลาด้วย Gemini...', 'ใช้เวลาประมาณ 1–2 วินาที');
 
-  // แฟลช + เสียงติ๊งสั้นๆ
-  flashScreen();
-  playTone(880, 0.07);
-
-  // ครอปเฉพาะในกรอบเล็งลง RAM canvas (ไม่เซฟลงเครื่อง)
-  const crop = getViewfinderVideoRect(video);
-  const cc = $('captureCanvas');
-  const targetW = 640;
-  const targetH = crop ? Math.round((crop.sh / crop.sw) * targetW) : 400;
-  cc.width = targetW;
-  cc.height = targetH;
-
-  const ctx = cc.getContext('2d');
-  if (crop) {
-    ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, targetW, targetH);
-  } else {
-    ctx.drawImage(video, 0, 0, targetW, targetH);
-  }
-
-  const imageBase64 = cc.toDataURL('image/jpeg', 0.74);
   const now = new Date();
   const payload = {
     action: 'scan',
@@ -396,42 +212,92 @@ async function triggerCapture(isAuto) {
     applyServerSummary(res);
 
     if (res.saved && res.record) {
-      playTone(1046, 0.12);
-      setTimeout(() => playTone(1318, 0.16), 110);
+      playTone(1046, 0.11);
+      setTimeout(() => playTone(1318, 0.15), 110);
       const label = res.suggestedType === 'IN' ? 'เข้างาน' : 'ออกงาน';
       const extra = res.suggestedType === 'IN' && res.record.requiredOut
         ? ` • ออกได้หลัง ${res.record.requiredOut}`
         : (res.record.outStatus ? ` • ${res.record.outStatus}` : '');
-      showToast(`บันทึก${label} ${res.ocr.time} แล้ว${extra}`, 4500);
+      showToast(`บันทึก${label} ${res.ocr.time} เรียบร้อย${extra}`, 4500);
     } else {
-      // เปิดหน้าต่างให้ตรวจสอบ/ยืนยัน (กรณี Auto-Save ปิด หรือไม่พบเลข 555 หรือเตือนซ้ำ)
-      playTone(620, 0.12);
+      playTone(620, 0.11);
       openScanResultModal(res);
     }
   } catch (err) {
-    // ถ้าเน็ตหลุด/เชื่อมต่อไม่ได้ เก็บเข้าคิว Offline ชั่วคราว
     if (!navigator.onLine || /Failed to fetch|NetworkError/i.test(String(err.message))) {
       const q = getQueue();
       q.push(payload);
       setQueue(q);
       showToast('ไม่มีสัญญาณเน็ต — เก็บเข้าคิวรอส่งอัตโนมัติแล้ว', 3500);
     } else {
-      showToast('สแกนไม่สำเร็จ: ' + err.message, 4000);
+      showToast('สแกนไม่สำเร็จ: ' + err.message, 4500);
     }
   } finally {
-    // ล้างภาพใน canvas ออกจาก RAM ทันที
-    ctx.clearRect(0, 0, targetW, targetH);
-    state.busy = false;
-    $('btnShutter').classList.remove('busy');
-    $('viewfinderBox').classList.remove('scanning', 'detecting');
-    $('roiPopup').classList.remove('triggered');
-    $('scanHint').textContent = 'เล็งให้ตรงหน้าจอเครื่อง • ระบบจับภาพอัตโนมัติเมื่อป๊อปอัปเด้ง';
+    // ล้าง canvas ออกจาก RAM ทันที
+    const cc = $('captureCanvas');
+    const ctx = cc.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, cc.width, cc.height);
+    cc.width = 1;
+    cc.height = 1;
+    setBusy(false);
   }
+}
+
+/**
+ * ย่อรูปภาพใน RAM เหลือขนาดเล็ก (~40-60KB) เพื่อส่งไวสุดๆ บนมือถือ
+ */
+async function compressImageInRam(file, maxWidth = 720, quality = 0.72) {
+  const canvas = $('captureCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // ใช้ createImageBitmap เพื่อความไวและจัดการ EXIF rotation บน iOS อัตโนมัติ
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxWidth / bitmap.width);
+    const w = Math.round(bitmap.width * scale);
+    const h = Math.round(bitmap.height * scale);
+    canvas.width = w;
+    canvas.height = h;
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    if (typeof bitmap.close === 'function') bitmap.close();
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  // Fallback สำหรับ Safari รุ่นเก่า
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width);
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
+      canvas.width = w;
+      canvas.height = h;
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('ไม่สามารถโหลดไฟล์ภาพได้'));
+    };
+    img.src = url;
+  });
+}
+
+function setBusy(isBusy, title = '', sub = '') {
+  state.busy = isBusy;
+  $('processingCard').classList.toggle('hidden', !isBusy);
+  $('btnCaptureLabel').classList.toggle('disabled', isBusy);
+  $('btnGalleryLabel').classList.toggle('disabled', isBusy);
+  if (title) $('processingTitle').textContent = title;
+  if (sub) $('processingSub').textContent = sub;
 }
 
 /* ==================== GAS API ==================== */
 async function warmUpAndSync(showFeedback = false) {
   if (!state.cfg.gasUrl) return;
+  $('connText').textContent = 'กำลังซิงค์';
   try {
     const url = state.cfg.gasUrl + '?action=status&pin=' + encodeURIComponent(state.cfg.pin || '');
     const res = await fetch(url, { method: 'GET', cache: 'no-store' });
@@ -440,18 +306,17 @@ async function warmUpAndSync(showFeedback = false) {
 
     applyServerSummary(data);
     $('connDot').className = 'dot ok';
+    $('connText').textContent = 'พร้อมใช้งาน';
     if (showFeedback) showToast('อัปเดตข้อมูลล่าสุดแล้ว');
-
-    // ถ้ามีคิวค้างอยู่และเน็ตกลับมาแล้ว ให้แจ้งเตือน
     renderOfflineBanner();
   } catch (err) {
     $('connDot').className = 'dot err';
+    $('connText').textContent = 'ออฟไลน์';
     if (showFeedback) showToast('เชื่อมต่อไม่ได้: ' + err.message);
   }
 }
 
 async function postGas(bodyObj) {
-  // ใช้ text/plain เพื่อไม่ให้เบราว์เซอร์ยิง CORS OPTIONS preflight ที่ GAS ไม่รองรับ
   const res = await fetch(state.cfg.gasUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -486,8 +351,8 @@ async function testConnection() {
 
 async function syncOfflineQueue() {
   const queue = getQueue();
-  if (!queue.length) return;
-  showToast('กำลังส่งรายการค้าง ' + queue.length + ' รายการ...');
+  if (!queue.length || state.busy) return;
+  setBusy(true, `กำลังส่งรายการค้าง ${queue.length} รายการ...`, 'กรุณารอสักครู่');
 
   const remaining = [];
   let sentCount = 0;
@@ -507,6 +372,7 @@ async function syncOfflineQueue() {
   }
 
   setQueue(remaining);
+  setBusy(false);
   showToast(sentCount ? `ส่งสำเร็จ ${sentCount} รายการ` : 'ยังไม่สามารถส่งได้ กรุณาลองใหม่');
 }
 
@@ -528,13 +394,12 @@ function applyServerSummary(data) {
 function renderTodaySummary() {
   const t = state.today;
   if (!t || (!t.inMachineTime && !t.outMachineTime)) {
-    $('todayPillText').textContent = 'วันนี้ยังไม่ได้ลงเวลาเข้างาน';
     $('todayMainBadge').textContent = 'ยังไม่ลงเวลา';
     $('todayMainBadge').className = 'badge neutral';
     $('statInTime').textContent = '--:--';
     $('statReqOut').textContent = '--:--';
     $('statOutTime').textContent = '--:--';
-    $('todayCountdown').textContent = 'เข้าก่อน 08:00 ออก 16:00 • เข้า 08:01–08:30 นับครบ 8 ชม.';
+    $('todayCountdown').textContent = 'เข้า ≤ 08:00 ออก 16:00 • เข้า 08:01–08:30 นับครบ 8 ชม.';
     return;
   }
 
@@ -552,17 +417,14 @@ function renderTodaySummary() {
       const h = Math.floor(remain / 60);
       const m = remain % 60;
       const remainText = h > 0 ? `${h} ชม. ${m} น.` : `${m} นาที`;
-      $('todayPillText').textContent = `เข้า ${t.inMachineTime} • ออกหลัง ${t.requiredOut} (เหลือ ${remainText})`;
-      $('todayCountdown').textContent = `สถานะเข้า: ${t.inStatus} • เหลืออีก ${remainText} จะครบ 8 ชม.`;
+      $('todayCountdown').textContent = `สถานะเข้า: ${t.inStatus} • เหลืออีก ${remainText} จะครบ 8 ชม. (ออกได้หลัง ${t.requiredOut})`;
     } else {
-      $('todayPillText').textContent = `เข้า ${t.inMachineTime} • ครบ 8 ชม. แล้ว (สแกนออกได้เลย)`;
-      $('todayCountdown').textContent = `ครบ 8 ชั่วโมงแล้วตั้งแต่ ${t.requiredOut} สามารถสแกนออกได้ทันที`;
+      $('todayCountdown').textContent = `ครบ 8 ชั่วโมงแล้วตั้งแต่ ${t.requiredOut} สามารถถ่ายรูปสแกนออกได้เลย!`;
     }
 
     $('todayMainBadge').textContent = t.inStatus || 'เข้างานแล้ว';
     $('todayMainBadge').className = 'badge ' + badgeClassFromInCode(t.inStatusCode);
   } else if (t.outMachineTime) {
-    $('todayPillText').textContent = `วันนี้ครบแล้ว • เข้า ${t.inMachineTime || '-'} / ออก ${t.outMachineTime}`;
     $('todayMainBadge').textContent = t.outStatus || 'ออกงานแล้ว';
     $('todayMainBadge').className = 'badge ' + (t.outStatusCode === 'complete' ? 'ok' : 'warn');
     $('todayCountdown').textContent = `ทำงานรวม ${t.workedText || '-'} • ${t.outStatus || ''}`;
@@ -610,8 +472,7 @@ function renderHistory() {
 
 /* ==================== MODAL (RESULT & MANUAL) ==================== */
 function openScanResultModal(res) {
-  state.modalOpen = true;
-  $('modalTitle').textContent = 'ตรวจสอบผลการสแกน';
+  $('modalTitle').textContent = 'ตรวจสอบผลการอ่านเวลา';
   $('ocrMeta').classList.remove('hidden');
 
   $('metaUserId').textContent = 'รหัส: ' + (res.ocr.userId || 'ไม่พบ') + (res.validation.userIdMatched ? ' ✓' : ' ✗');
@@ -647,7 +508,6 @@ function openScanResultModal(res) {
 }
 
 function openManualModal() {
-  state.modalOpen = true;
   $('modalTitle').textContent = 'ลงเวลาด้วยตนเอง';
   $('ocrMeta').classList.add('hidden');
   $('modalBanner').classList.add('hidden');
@@ -664,8 +524,6 @@ function openManualModal() {
 }
 
 function closeModal() {
-  state.modalOpen = false;
-  state.cooldownUntil = Date.now() + 3000;
   $('resultModal').classList.add('hidden');
 }
 
@@ -745,12 +603,6 @@ async function confirmModalSave() {
 }
 
 /* ==================== HELPERS ==================== */
-function flashScreen() {
-  const el = $('flashOverlay');
-  el.classList.add('flash');
-  setTimeout(() => el.classList.remove('flash'), 160);
-}
-
 function playTone(freq, duration) {
   if (!state.cfg.sound) return;
   try {
@@ -773,7 +625,7 @@ function playTone(freq, duration) {
 }
 
 let toastTimer = null;
-function showToast(msg, ms = 2600) {
+function showToast(msg, ms = 2800) {
   const el = $('toast');
   el.textContent = msg;
   el.classList.remove('hidden');

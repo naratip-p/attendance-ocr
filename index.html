@@ -15,100 +15,35 @@
 </head>
 <body>
   <div id="app">
-    <!-- ==================== TAB 1: SCAN ==================== -->
+    <!-- ==================== TAB 1: SCAN (FAST PHOTO) ==================== -->
     <section id="tab-scan" class="tab-view active">
-      <div class="camera-stage" id="cameraStage">
-        <video id="cameraVideo" autoplay playsinline muted></video>
-        <div class="flash-overlay" id="flashOverlay"></div>
-
-        <!-- Top Status Bar -->
-        <header class="top-hud">
-          <div class="today-pill" id="todayPill">
-            <span class="dot" id="connDot"></span>
-            <span id="todayPillText">กำลังเชื่อมต่อ...</span>
-          </div>
-          <button class="icon-btn" id="btnManualQuick" title="ลงเวลาเอง">✎</button>
-        </header>
-
-        <!-- Viewfinder Overlay Matching IBASOFT Screen -->
-        <div class="viewfinder-wrap" id="viewfinderWrap">
-          <div class="viewfinder-box" id="viewfinderBox">
-            <div class="corner tl"></div>
-            <div class="corner tr"></div>
-            <div class="corner bl"></div>
-            <div class="corner br"></div>
-
-            <!-- Top Time Zone -->
-            <div class="roi-time">
-              <span>เวลาเครื่อง (เช่น 07:55)</span>
-            </div>
-
-            <!-- Bottom Popup Zone -->
-            <div class="roi-popup" id="roiPopup">
-              <span id="roiPopupLabel">ป๊อปอัป (เลขที่ผู้ใช้ : 555)</span>
-              <div class="auto-meter"><div class="auto-meter-fill" id="autoMeterFill"></div></div>
-            </div>
-          </div>
-
-          <div class="scan-hint" id="scanHint">
-            เล็งให้ตรงหน้าจอเครื่อง • ระบบจับภาพอัตโนมัติเมื่อป๊อปอัปเด้ง
-          </div>
-        </div>
-
-        <!-- Camera Error Fallback -->
-        <div class="camera-error hidden" id="cameraError">
-          <p id="cameraErrorMsg">ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตสิทธิ์กล้องใน Safari</p>
-          <button class="btn primary" id="btnRetryCamera">ลองเปิดกล้องอีกครั้ง</button>
-        </div>
-
-        <!-- Bottom Camera Controls -->
-        <div class="camera-controls">
-          <button class="pill-toggle active" id="btnToggleAuto">
-            <span class="toggle-dot"></span>
-            <span id="autoToggleLabel">Auto-Snap: เปิด</span>
-          </button>
-
-          <button class="shutter-btn" id="btnShutter" aria-label="สแกนทันที">
-            <span class="shutter-inner"></span>
-          </button>
-
-          <button class="pill-toggle" id="btnSwitchType">
-            <span id="typeBadgeText">โหมด: อัตโนมัติ</span>
-          </button>
-        </div>
-
-        <!-- Offline Queue Banner -->
-        <button class="offline-banner hidden" id="offlineBanner">
-          มีรายการค้างส่ง <span id="offlineCount">0</span> รายการ • แตะเพื่อส่งตอนนี้
-        </button>
-      </div>
-    </section>
-
-    <!-- ==================== TAB 2: HISTORY ==================== -->
-    <section id="tab-history" class="tab-view">
       <header class="page-header">
         <div>
-          <h1>ประวัติลงเวลา</h1>
-          <p class="subtitle" id="historySubtitle">เดือนนี้</p>
+          <h1>ลงเวลาเข้า-ออกงาน</h1>
+          <p class="subtitle" id="scanDateSubtitle">กำลังโหลด...</p>
         </div>
         <div class="header-actions">
-          <button class="btn small secondary" id="btnRefreshHistory">รีเฟรช</button>
-          <button class="btn small primary" id="btnOpenManual">+ ลงเอง</button>
+          <div class="conn-pill" id="connPill">
+            <span class="dot" id="connDot"></span>
+            <span id="connText">เชื่อมต่อ</span>
+          </div>
+          <button class="icon-btn" id="btnRefreshTop" title="รีเฟรช">↻</button>
         </div>
       </header>
 
-      <!-- Today Summary Card -->
-      <div class="card today-card" id="todayCard">
+      <!-- Today Hero Summary Card -->
+      <div class="card hero-card">
         <div class="card-row">
-          <span class="card-title">วันนี้</span>
+          <span class="card-title">สถานะวันนี้</span>
           <span class="badge neutral" id="todayMainBadge">ยังไม่ลงเวลา</span>
         </div>
+
         <div class="today-grid">
           <div class="metric">
             <span class="label">เข้างาน</span>
             <strong id="statInTime">--:--</strong>
           </div>
-          <div class="metric">
+          <div class="metric highlight">
             <span class="label">ออกได้หลัง</span>
             <strong id="statReqOut">--:--</strong>
           </div>
@@ -117,8 +52,72 @@
             <strong id="statOutTime">--:--</strong>
           </div>
         </div>
-        <p class="countdown-text" id="todayCountdown">เข้าก่อน 08:00 ออก 16:00 • เข้า 08:01–08:30 นับครบ 8 ชม.</p>
+
+        <div class="countdown-box" id="todayCountdown">
+          เข้า ≤ 08:00 ออก 16:00 • เข้า 08:01–08:30 นับครบ 8 ชม.
+        </div>
       </div>
+
+      <!-- Offline Queue Banner -->
+      <button class="offline-banner hidden" id="offlineBanner">
+        มีรายการค้างส่ง <span id="offlineCount">0</span> รายการ • แตะเพื่อส่งตอนนี้
+      </button>
+
+      <!-- Processing Status Card -->
+      <div class="card processing-card hidden" id="processingCard">
+        <div class="spinner"></div>
+        <div>
+          <strong id="processingTitle">กำลังอ่านเวลาด้วย Gemini...</strong>
+          <small id="processingSub">ไม่บันทึกรูปลงเครื่องและไม่เก็บใน Drive</small>
+        </div>
+      </div>
+
+      <!-- Primary Fast Capture Area -->
+      <div class="capture-zone">
+        <div class="mode-bar">
+          <span class="mode-label">รหัสตรวจสอบ: <strong id="lblUserId">555</strong></span>
+          <button class="pill-toggle" id="btnSwitchType" type="button">
+            <span id="typeBadgeText">โหมด: อัตโนมัติ</span>
+          </button>
+        </div>
+
+        <!-- Native iPhone Camera Input (RAM-only, does NOT save to Photos) -->
+        <input type="file" id="cameraInput" accept="image/*" capture="environment" class="sr-only" />
+        <label for="cameraInput" class="big-capture-btn" id="btnCaptureLabel">
+          <span class="big-capture-icon">📷</span>
+          <span class="big-capture-text">
+            <strong>ถ่ายรูปสแกนเวลา</strong>
+            <small>เปิดกล้อง iPhone • อ่านเวลาทันที ไม่เซฟรูปลงเครื่อง</small>
+          </span>
+        </label>
+
+        <!-- Secondary Quick Actions -->
+        <input type="file" id="galleryInput" accept="image/*" class="sr-only" />
+        <div class="secondary-actions">
+          <label for="galleryInput" class="action-tile" id="btnGalleryLabel">
+            <span class="tile-icon">🖼</span>
+            <span>เลือกรูปจากอัลบั้ม</span>
+          </label>
+          <button type="button" class="action-tile" id="btnManualQuick">
+            <span class="tile-icon">✎</span>
+            <span>ลงเวลาเอง</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: HISTORY ==================== -->
+    <section id="tab-history" class="tab-view">
+      <header class="page-header">
+        <div>
+          <h1>ประวัติลงเวลา</h1>
+          <p class="subtitle" id="historySubtitle">สรุปเดือนนี้</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn small secondary" id="btnRefreshHistory">รีเฟรช</button>
+          <button class="btn small primary" id="btnOpenManual">+ ลงเอง</button>
+        </div>
+      </header>
 
       <!-- Month Stats -->
       <div class="stats-grid">
@@ -151,7 +150,7 @@
       <header class="page-header">
         <div>
           <h1>ตั้งค่าแอป</h1>
-          <p class="subtitle">เชื่อมต่อ Google Apps Script & Gemini</p>
+          <p class="subtitle">เชื่อมต่อ Google Apps Script &amp; Gemini</p>
         </div>
       </header>
 
@@ -164,20 +163,12 @@
 
           <div class="field">
             <label for="cfgPin">รหัส PIN ส่วนตัว (ตรงกับ APP_PIN ใน GAS)</label>
-            <input type="password" id="cfgPin" placeholder="เช่น 123456" inputmode="numeric" />
+            <input type="password" id="cfgPin" placeholder="เช่น 1234" inputmode="numeric" />
           </div>
 
           <div class="field">
             <label for="cfgUserId">เลขที่ผู้ใช้ของคุณบนเครื่องสแกน</label>
             <input type="text" id="cfgUserId" placeholder="555" inputmode="numeric" />
-          </div>
-
-          <div class="switch-row">
-            <div>
-              <strong>Auto-Snap (จับภาพอัตโนมัติ)</strong>
-              <small>จับจังหวะเมื่อป๊อปอัปสีขาวเด้ง ไม่ต้องกดปุ่ม</small>
-            </div>
-            <input type="checkbox" id="cfgAutoSnap" class="ios-switch" checked />
           </div>
 
           <div class="switch-row">
@@ -191,7 +182,7 @@
           <div class="switch-row">
             <div>
               <strong>เสียงติ๊งแจ้งเตือน</strong>
-              <small>ส่งเสียงสั้นๆ ตอนจับภาพและบันทึกสำเร็จ (แทนการสั่นบน iOS)</small>
+              <small>ส่งเสียงสั้นๆ ตอนบันทึกสำเร็จ (แทนการสั่นบน iOS)</small>
             </div>
             <input type="checkbox" id="cfgSound" class="ios-switch" checked />
           </div>
@@ -211,7 +202,7 @@
             <li>เข้า ≤ 08:00 → ปกติ (ต้องออกหลัง 16:00)</li>
             <li>เข้า 08:01–08:30 → ยืดหยุ่น (ต้องออกหลัง เข้า + 8 ชม.)</li>
             <li>เข้า &gt; 08:30 → สายเกินเกณฑ์ (ต้องออกหลัง เข้า + 8 ชม.)</li>
-            <li>ไม่บันทึกรูปลงเครื่องและไม่เก็บใน Google Drive</li>
+            <li>ไม่บันทึกรูปลงเครื่อง iPhone และไม่เก็บใน Google Drive</li>
           </ul>
         </div>
       </div>
@@ -220,7 +211,7 @@
     <!-- ==================== BOTTOM NAV ==================== -->
     <nav class="bottom-nav">
       <button class="nav-item active" data-tab="scan">
-        <span class="nav-icon">◎</span>
+        <span class="nav-icon">📷</span>
         <span>สแกน</span>
       </button>
       <button class="nav-item" data-tab="history">
@@ -275,7 +266,7 @@
       <div class="modal-preview-rule" id="modalRulePreview"></div>
 
       <div class="btn-row">
-        <button class="btn secondary" id="btnRescan">สแกนใหม่</button>
+        <button class="btn secondary" id="btnRescan">ยกเลิก</button>
         <button class="btn primary flex-1" id="btnConfirmSave">ยืนยันบันทึก</button>
       </div>
     </div>
@@ -284,8 +275,7 @@
   <!-- Toast -->
   <div class="toast hidden" id="toast"></div>
 
-  <!-- Hidden Canvases (RAM-only image processing) -->
-  <canvas id="detectCanvas" class="hidden"></canvas>
+  <!-- Hidden Canvas for RAM-only image compression -->
   <canvas id="captureCanvas" class="hidden"></canvas>
 
   <script src="./app.js"></script>
